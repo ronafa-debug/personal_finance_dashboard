@@ -8,6 +8,7 @@ import Sidebar from "./Sidebar";
 import BottomNav from "./BottomNav";
 import Modal from "./Modal";
 import TransactionForm from "@/components/transactions/TransactionForm";
+import FinanceChatbot from "@/components/chat/FinanceChatbot";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { FinanceProvider } from "@/context/FinanceContext";
 
@@ -162,6 +163,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
       </div>
 
       <BottomNav onAddClick={() => setAddOpen(true)} />
+      <FinanceChatbot />
 
       <Modal
         open={addOpen}

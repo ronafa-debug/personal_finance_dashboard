@@ -16,6 +16,7 @@
 - 월별·카테고리별 차트 분석
 - **Supabase Auth + PostgreSQL** 계정별 저장 (v2.0)
 - **회원가입 없이 체험하기** (게스트 모드 + Mock 예시 데이터)
+- **Gemini 재무 챗봇** — 일반 대화 + 이번 달 지출 분석 (v2.1)
 
 ### 설계 원칙
 
@@ -41,12 +42,13 @@
 | Auth | Supabase Authentication |
 | Database | Supabase PostgreSQL + RLS |
 | Guest mode | LocalStorage (Mock 시드) |
+| AI Chat | Google Gemini (`@google/generative-ai`, 기본 `gemini-3.5-flash`) |
 
 ---
 
-## 주요 기능 (v2.0)
+## 주요 기능
 
-### 인증
+### 인증 (v2.0)
 - 회원가입 `/signup`, 로그인 `/login`, 로그아웃
 - 미들웨어로 비로그인 접근 보호
 - **회원가입 없이 체험하기** — 가입 없이 Dashboard 사용 가능
@@ -63,9 +65,34 @@
 - 수입·지출·저축·투자 CRUD
 - 자산·부채 CRUD, 순자산 즉시 재계산
 
+### Gemini 재무 챗봇 (v2.1)
+- 플로팅 채팅 UI (`components/chat/FinanceChatbot.tsx`)
+- `POST /api/chat` — 서버에서 API 키로 Gemini 호출 (키는 브라우저에 노출되지 않음)
+- **일반 대화**: 재무·가계부 관련 Q&A
+- **지출 분석**: 현재 선택 월의 수입·지출·저축·투자·카테고리 요약을 프롬프트에 포함
+- 게스트 / 로그인 모드 모두 동일하게 대시보드 데이터 기준 분석
+
 ### 반응형
 - Desktop: Sidebar + Main
 - Mobile: Header + Bottom Nav(중앙 추가) + Drawer
+
+---
+
+## 환경 변수
+
+`.env.example`을 복사해 `.env.local`을 만듭니다. **`.env.local`은 커밋하지 마세요.**
+
+```env
+NEXT_PUBLIC_SUPABASE_URL=https://xxxxxxxx.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+
+# Google AI Studio (https://aistudio.google.com/apikey)
+GEMINI_API_KEY=YOUR_GEMINI_API_KEY
+# 선택 (기본: gemini-3.5-flash)
+# GEMINI_MODEL=gemini-3.5-flash
+```
+
+키·모델 변경 후에는 **개발 서버를 재시작**해야 반영됩니다.
 
 ---
 
@@ -82,10 +109,15 @@
 5. (개발 편의) Authentication → Email → Confirm email 끄기
 6. `npm run dev` 재시작 후 `/signup` 또는 **체험하기**
 
-```env
-NEXT_PUBLIC_SUPABASE_URL=https://xxxxxxxx.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
-```
+---
+
+## Gemini 챗봇 설정
+
+1. [Google AI Studio](https://aistudio.google.com/apikey)에서 API 키 발급
+2. `.env.local`에 `GEMINI_API_KEY` 저장 후 서버 재시작
+3. 앱 우측 하단 채팅 버튼으로 일반 대화 / 지출 분석 사용
+
+신규 API 키·프로젝트는 구형 Flash(`gemini-2.0-flash`, `gemini-2.5-flash`)에 접근이 제한될 수 있습니다. 기본값은 **`gemini-3.5-flash`** 입니다. 다른 모델이 필요하면 `GEMINI_MODEL`로 지정하세요.
 
 ---
 
@@ -102,6 +134,7 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 /assets         자산
 /liabilities    부채
 /transactions   전체 거래내역
+POST /api/chat  Gemini 채팅 API
 ```
 
 ---
@@ -110,7 +143,9 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 
 ```text
 app/                      # 페이지 (login, signup 포함)
+app/api/chat/             # Gemini 채팅 API Route
 components/
+  chat/FinanceChatbot.tsx # 재무 챗봇 UI
 context/
   AuthContext.tsx         # Auth + 게스트 모드
   FinanceContext.tsx      # Supabase / Guest CRUD
@@ -120,6 +155,9 @@ lib/
   storage.ts              # 게스트 LocalStorage
   validators.ts
   format.ts
+  gemini/
+    client.ts             # Gemini 클라이언트 (모델 선택)
+    financeContext.ts     # 프롬프트·월간 컨텍스트
   supabase/
     client.ts / server.ts / middleware.ts / finance.ts / env.ts
 middleware.ts
@@ -149,7 +187,7 @@ supabase/schema.sql       # PostgreSQL DDL + RLS
 
 ```bash
 npm install
-cp .env.example .env.local   # 값 채우기
+cp .env.example .env.local   # Supabase + Gemini 값 채우기
 # supabase/schema.sql 을 SQL Editor에서 실행
 npm run dev
 ```
@@ -193,6 +231,16 @@ npx tsx scripts/phase9-test.ts
 ### 8. Hot Reload props 불일치
 - 로딩(`ready`)·빈 배열 처리로 TypeError 방지
 
+### 9. Gemini API 키 미반영
+- **증상**: 채팅 시 `GEMINI_API_KEY가 설정되지 않았습니다`
+- **원인**: 에디터에만 키가 있고 `.env.local`에 저장되지 않았거나, 저장 후 서버 미재시작
+- **조치**: `.env.local`에 키 저장 후 `npm run dev` 재시작. 키는 서버 Route에서만 사용
+
+### 10. Gemini 모델 404 (`models/gemini-2.0-flash` / `gemini-2.5-flash` no longer available)
+- **증상**: `[GoogleGenerativeAI Error] ... 404 Not Found` — 신규 사용자에게 해당 모델 제공 안 됨
+- **원인**: 신규 API 키·프로젝트는 구형 Flash 접근이 제한됨 (Google 용량·마이그레이션 정책)
+- **조치**: 기본 모델을 `gemini-3.5-flash`로 변경 (`lib/gemini/client.ts`). 필요 시 `GEMINI_MODEL`로 오버라이드
+
 ---
 
 ## 버전 요약
@@ -201,6 +249,7 @@ npx tsx scripts/phase9-test.ts
 |------|------|
 | v1.0 | UI, Mock, LocalStorage, 차트, 반응형 |
 | v2.0 | Supabase Auth + PostgreSQL, RLS, 게스트 체험(Mock), 신규 계정 빈 시작 |
+| v2.1 | Gemini 재무 챗봇(일반 대화·지출 분석), 모델 `gemini-3.5-flash` |
 
 ---
 
