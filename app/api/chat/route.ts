@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { getGeminiModel } from "@/lib/gemini/client";
+import { parseChatModelResponse } from "@/lib/gemini/chatActions";
 import {
   formatFinanceContextForPrompt,
   getSystemPrompt,
   type ChatMode,
   type FinanceChatContext,
 } from "@/lib/gemini/financeContext";
+import { todayDateString } from "@/lib/validators";
 
 export const runtime = "nodejs";
 
@@ -59,9 +61,10 @@ ${financeBlock}
 
 ${history ? `[이전 대화]\n${history}\n` : ""}
 사용자: ${lastUser.content}
-코치:`;
 
-    const model = getGeminiModel();
+위 요청에 대한 JSON만 출력하세요.`;
+
+    const model = getGeminiModel({ json: true });
     const result = await model.generateContent(prompt);
     const text = result.response.text()?.trim();
 
@@ -72,8 +75,22 @@ ${history ? `[이전 대화]\n${history}\n` : ""}
       );
     }
 
+    const fallbackDate =
+      body.financeContext?.today || todayDateString();
+    const parsed = parseChatModelResponse(text, fallbackDate);
+
+    // update/delete는 클라이언트가 가진 id만 허용하도록 서버에서도 1차 필터
+    const knownIds = new Set(
+      (body.financeContext?.transactions ?? []).map((t) => t.id)
+    );
+    const actions = parsed.actions.filter((action) => {
+      if (action.op === "create") return true;
+      return knownIds.has(action.id);
+    });
+
     return NextResponse.json({
-      reply: text,
+      reply: parsed.reply,
+      actions,
       mode,
     });
   } catch (error) {

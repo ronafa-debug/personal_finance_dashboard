@@ -1,6 +1,6 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
 
-export function getGeminiModel() {
+export function getGeminiModel(options?: { json?: boolean }) {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     throw new Error(
@@ -15,8 +15,11 @@ export function getGeminiModel() {
   return genAI.getGenerativeModel({
     model: modelName,
     generationConfig: {
-      temperature: 0.6,
+      temperature: options?.json ? 0.3 : 0.6,
       maxOutputTokens: 2048,
+      ...(options?.json
+        ? { responseMimeType: "application/json" as const }
+        : {}),
     },
   });
 }

@@ -16,7 +16,7 @@
 - 월별·카테고리별 차트 분석
 - **Supabase Auth + PostgreSQL** 계정별 저장 (v2.0)
 - **회원가입 없이 체험하기** (게스트 모드 + Mock 예시 데이터)
-- **Gemini 재무 챗봇** — 일반 대화 + 이번 달 지출 분석 (v2.1)
+- **Gemini 재무 챗봇** — 상담·지출 분석 + 채팅으로 가계부 기록 CRUD (v2.2)
 
 ### 설계 원칙
 
@@ -65,12 +65,17 @@
 - 수입·지출·저축·투자 CRUD
 - 자산·부채 CRUD, 순자산 즉시 재계산
 
-### Gemini 재무 챗봇 (v2.1)
+### Gemini 재무 챗봇 (v2.1 → v2.2)
 - 플로팅 채팅 UI (`components/chat/FinanceChatbot.tsx`)
 - `POST /api/chat` — 서버에서 API 키로 Gemini 호출 (키는 브라우저에 노출되지 않음)
 - **일반 대화**: 재무·가계부 관련 Q&A
 - **지출 분석**: 현재 선택 월의 수입·지출·저축·투자·카테고리 요약을 프롬프트에 포함
-- 게스트 / 로그인 모드 모두 동일하게 대시보드 데이터 기준 분석
+- **채팅 CRUD (v2.2)**: 자연어로 수입·지출·저축·투자 **추가 / 수정 / 삭제**
+  - 예: `수입 30만원 추가해줘`, `오늘 식비 12000원 기록`, `저 지출 삭제해줘`
+  - Gemini가 JSON `actions`를 반환 → UI에서 **적용/취소** 확인 후 `FinanceContext`로 저장
+  - 게스트(LocalStorage)·로그인(Supabase) 모두 동일 경로
+  - 자산·부채는 챗봇 CRUD 미지원 (거래만)
+- 대상이 애매하면 적용 없이 되물음
 
 ### 반응형
 - Desktop: Sidebar + Main
@@ -115,7 +120,7 @@ GEMINI_API_KEY=YOUR_GEMINI_API_KEY
 
 1. [Google AI Studio](https://aistudio.google.com/apikey)에서 API 키 발급
 2. `.env.local`에 `GEMINI_API_KEY` 저장 후 서버 재시작
-3. 앱 우측 하단 채팅 버튼으로 일반 대화 / 지출 분석 사용
+3. 앱 우측 하단 채팅 버튼으로 상담·지출 분석·기록 요청 사용
 
 신규 API 키·프로젝트는 구형 Flash(`gemini-2.0-flash`, `gemini-2.5-flash`)에 접근이 제한될 수 있습니다. 기본값은 **`gemini-3.5-flash`** 입니다. 다른 모델이 필요하면 `GEMINI_MODEL`로 지정하세요.
 
@@ -134,7 +139,7 @@ GEMINI_API_KEY=YOUR_GEMINI_API_KEY
 /assets         자산
 /liabilities    부채
 /transactions   전체 거래내역
-POST /api/chat  Gemini 채팅 API
+POST /api/chat  Gemini 채팅 API (상담 + 거래 actions)
 ```
 
 ---
@@ -145,7 +150,7 @@ POST /api/chat  Gemini 채팅 API
 app/                      # 페이지 (login, signup 포함)
 app/api/chat/             # Gemini 채팅 API Route
 components/
-  chat/FinanceChatbot.tsx # 재무 챗봇 UI
+  chat/FinanceChatbot.tsx # 재무 챗봇 UI (적용/취소 포함)
 context/
   AuthContext.tsx         # Auth + 게스트 모드
   FinanceContext.tsx      # Supabase / Guest CRUD
@@ -156,8 +161,9 @@ lib/
   validators.ts
   format.ts
   gemini/
-    client.ts             # Gemini 클라이언트 (모델 선택)
-    financeContext.ts     # 프롬프트·월간 컨텍스트
+    client.ts             # Gemini 클라이언트 (모델·JSON 모드)
+    financeContext.ts     # 프롬프트·월간 컨텍스트·거래 id 목록
+    chatActions.ts        # create/update/delete 액션 파싱·검증
   supabase/
     client.ts / server.ts / middleware.ts / finance.ts / env.ts
 middleware.ts
@@ -241,6 +247,11 @@ npx tsx scripts/phase9-test.ts
 - **원인**: 신규 API 키·프로젝트는 구형 Flash 접근이 제한됨 (Google 용량·마이그레이션 정책)
 - **조치**: 기본 모델을 `gemini-3.5-flash`로 변경 (`lib/gemini/client.ts`). 필요 시 `GEMINI_MODEL`로 오버라이드
 
+### 11. 챗봇이 가계부 기록을 수정하지 못함
+- **증상**: 「수입 30만원 추가해줘」 등에도 안내 문장만 나오고 실제 미반영
+- **원인**: v2.1 챗봇은 읽기 전용(상담·분석)만 지원
+- **조치 (v2.2)**: JSON `actions`(create/update/delete) + 적용/취소 UI + `FinanceContext` CRUD 연동. 거래 id를 컨텍스트에 포함해 수정·삭제 대상을 지정
+
 ---
 
 ## 버전 요약
@@ -250,6 +261,7 @@ npx tsx scripts/phase9-test.ts
 | v1.0 | UI, Mock, LocalStorage, 차트, 반응형 |
 | v2.0 | Supabase Auth + PostgreSQL, RLS, 게스트 체험(Mock), 신규 계정 빈 시작 |
 | v2.1 | Gemini 재무 챗봇(일반 대화·지출 분석), 모델 `gemini-3.5-flash` |
+| v2.2 | 챗봇으로 수입·지출·저축·투자 추가/수정/삭제 (적용 확인) |
 
 ---
 

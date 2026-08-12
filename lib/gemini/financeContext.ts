@@ -8,12 +8,25 @@ import {
   filterByMonth,
 } from "@/lib/calculations";
 import { formatWon, formatYearMonth } from "@/lib/format";
+import { todayDateString } from "@/lib/validators";
+import { actionSchemaPrompt } from "@/lib/gemini/chatActions";
 
 export type ChatMode = "general" | "expense_analysis";
+
+export interface ChatTransactionRef {
+  id: string;
+  type: Transaction["type"];
+  date: string;
+  category: string;
+  description: string;
+  amount: number;
+  paymentMethod?: string;
+}
 
 export interface FinanceChatContext {
   year: number;
   month: number;
+  today: string;
   isGuest?: boolean;
   monthly: {
     income: number;
@@ -29,6 +42,8 @@ export interface FinanceChatContext {
     description: string;
     amount: number;
   }[];
+  /** 수정·삭제 대상 식별용 (선택 월 + 최근 전체) */
+  transactions: ChatTransactionRef[];
   assets: {
     total: number;
     breakdown: {
@@ -39,6 +54,18 @@ export interface FinanceChatContext {
     };
     netWorth: number;
     totalLiabilities: number;
+  };
+}
+
+function toRef(t: Transaction): ChatTransactionRef {
+  return {
+    id: t.id,
+    type: t.type,
+    date: t.date,
+    category: t.category,
+    description: t.description,
+    amount: t.amount,
+    paymentMethod: t.paymentMethod,
   };
 }
 
@@ -67,9 +94,22 @@ export function buildFinanceChatContext(
       amount: t.amount,
     }));
 
+  const monthRefs = [...monthlyTx]
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, 40)
+    .map(toRef);
+
+  const monthIds = new Set(monthRefs.map((t) => t.id));
+  const extraRecent = [...transactions]
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .filter((t) => !monthIds.has(t.id))
+    .slice(0, 15)
+    .map(toRef);
+
   return {
     year,
     month,
+    today: todayDateString(),
     isGuest,
     monthly: {
       income: monthly.income,
@@ -84,6 +124,7 @@ export function buildFinanceChatContext(
       percentage: Number(c.percentage.toFixed(1)),
     })),
     recentExpenses,
+    transactions: [...monthRefs, ...extraRecent],
     assets: {
       total: breakdown.total,
       breakdown: {
@@ -120,8 +161,22 @@ export function formatFinanceContextForPrompt(ctx: FinanceChatContext): string {
           )
           .join("\n");
 
+  const txList =
+    ctx.transactions.length === 0
+      ? "- (기록 없음)"
+      : ctx.transactions
+          .map(
+            (t) =>
+              `- id=${t.id} | ${t.type} | ${t.date} | ${t.category} | ${t.description} | ${formatWon(t.amount)}${
+                t.paymentMethod ? ` | ${t.paymentMethod}` : ""
+              }`
+          )
+          .join("\n");
+
   return `
 [사용자 재무 요약 — ${monthLabel}]
+오늘 날짜: ${ctx.today}
+대시보드 선택 연월: ${ctx.year}-${String(ctx.month).padStart(2, "0")}
 모드: ${ctx.isGuest ? "체험(게스트)" : "로그인 계정"}
 
 월간 요약
@@ -136,6 +191,9 @@ ${categories}
 
 최근 지출 내역 (최대 15건)
 ${expenses}
+
+[거래 목록 — 수정·삭제 시 id 사용]
+${txList}
 
 자산/부채
 - 총자산: ${formatWon(ctx.assets.total)}
@@ -155,7 +213,10 @@ export function getSystemPrompt(mode: ChatMode): string {
 - 금액을 언급할 때는 원화 기준, 구체적이고 실행 가능한 조언을 주세요.
 - 제공된 사용자 데이터에 없는 사실을 지어내지 마세요.
 - 의료·법률·투자 수익을 보장하는 조언은 하지 마세요.
-- 답변은 간결한 문단과 불릿을 사용하세요.
+- reply는 간결한 문단과 불릿을 사용하세요.
+- 사용자가 가계부 기록 추가·수정·삭제를 요청하면 actions에 반영하세요.
+
+${actionSchemaPrompt()}
 `.trim();
 
   if (mode === "expense_analysis") {
@@ -163,12 +224,12 @@ export function getSystemPrompt(mode: ChatMode): string {
 
 현재 모드는 [지출 분석]입니다.
 카테고리 비중, 과다 지출 가능 영역, 절약 아이디어, 다음 달 예산을 중심으로 분석하세요.
-데이터가 거의 없으면 기록을 더 남기도록 안내하세요.`;
+데이터가 거의 없으면 기록을 더 남기도록 안내하세요.
+분석 중에도 기록 추가·수정·삭제 요청이 오면 actions를 채우세요.`;
   }
 
   return `${common}
 
 현재 모드는 [일반 상담]입니다.
-가계부·저축·투자·예산에 대한 질문에 답하세요.
-필요하면 제공된 재무 요약을 참고하세요.`;
+가계부·저축·투자·예산 질문에 답하고, 기록 CRUD 요청은 actions로 처리하세요.`;
 }

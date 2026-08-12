@@ -3,6 +3,12 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useFinance } from "@/context/FinanceContext";
 import {
+  applyUpdatePatch,
+  createToPayload,
+  summarizeAction,
+  type ChatAction,
+} from "@/lib/gemini/chatActions";
+import {
   buildFinanceChatContext,
   type ChatMode,
 } from "@/lib/gemini/financeContext";
@@ -15,8 +21,22 @@ interface ChatMessage {
   content: string;
 }
 
+interface PendingMutation {
+  id: string;
+  reply: string;
+  actions: ChatAction[];
+}
+
 const ANALYSIS_PROMPT =
   "이번 달 지출을 카테고리 비중 중심으로 분석하고, 과다 지출이 의심되는 영역과 실천 가능한 절약 팁 3가지를 알려주세요.";
+
+function typeLabel(type: string) {
+  if (type === "income") return "수입";
+  if (type === "expense") return "지출";
+  if (type === "saving") return "저축";
+  if (type === "investment") return "투자";
+  return type;
+}
 
 export default function FinanceChatbot() {
   const {
@@ -27,19 +47,24 @@ export default function FinanceChatbot() {
     selectedYear,
     selectedMonth,
     isGuest,
+    addTransaction,
+    updateTransaction,
+    deleteTransaction,
   } = useFinance();
 
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<ChatMode>("general");
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState<PendingMutation | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: "welcome",
       role: "assistant",
       content:
-        "안녕하세요. 재무 코치입니다. 일반 상담이나 지출 분석을 선택해 질문해 보세요.",
+        "안녕하세요. 재무 코치입니다.\n예: 「수입 30만원 추가해줘」, 「오늘 식비 1만2천원 기록」, 「저 지출 삭제해줘」처럼 말하면 가계부 기록·수정·삭제도 도와드립니다.",
     },
   ]);
 
@@ -73,11 +98,22 @@ export default function FinanceChatbot() {
       top: listRef.current.scrollHeight,
       behavior: "smooth",
     });
-  }, [messages, open, loading]);
+  }, [messages, open, loading, pending]);
+
+  const appendAssistant = (content: string) => {
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `a-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        role: "assistant",
+        content,
+      },
+    ]);
+  };
 
   const sendMessage = async (content: string, overrideMode?: ChatMode) => {
     const trimmed = content.trim();
-    if (!trimmed || loading) return;
+    if (!trimmed || loading || applying || pending) return;
 
     const activeMode = overrideMode ?? mode;
     const userMessage: ChatMessage = {
@@ -105,33 +141,99 @@ export default function FinanceChatbot() {
         }),
       });
 
-      const data = (await res.json()) as { reply?: string; error?: string };
+      const data = (await res.json()) as {
+        reply?: string;
+        actions?: ChatAction[];
+        error?: string;
+      };
       if (!res.ok) {
         throw new Error(data.error || "요청에 실패했습니다.");
       }
 
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `a-${Date.now()}`,
-          role: "assistant",
-          content: data.reply || "응답이 비어 있습니다.",
-        },
-      ]);
+      const reply = data.reply || "응답이 비어 있습니다.";
+      const actions = Array.isArray(data.actions) ? data.actions : [];
+
+      if (actions.length > 0) {
+        setPending({
+          id: `p-${Date.now()}`,
+          reply,
+          actions,
+        });
+        appendAssistant(
+          `${reply}\n\n아래 변경을 가계부에 반영할까요? (적용을 눌러야 저장됩니다)`
+        );
+      } else {
+        appendAssistant(reply);
+      }
     } catch (err) {
       const message =
         err instanceof Error ? err.message : "챗봇 요청에 실패했습니다.";
       setError(message);
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `e-${Date.now()}`,
-          role: "assistant",
-          content: `오류: ${message}`,
-        },
-      ]);
+      appendAssistant(`오류: ${message}`);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleCancelPending = () => {
+    if (!pending || applying) return;
+    setPending(null);
+    appendAssistant("변경을 취소했습니다. 가계부에는 반영되지 않았습니다.");
+  };
+
+  const handleApplyPending = async () => {
+    if (!pending || applying) return;
+    setApplying(true);
+    setError(null);
+
+    const results: string[] = [];
+
+    try {
+      for (const action of pending.actions) {
+        if (action.op === "create") {
+          await addTransaction(createToPayload(action));
+          results.push(`✓ ${summarizeAction(action)}`);
+          continue;
+        }
+
+        if (action.op === "update") {
+          const existing = transactions.find((t) => t.id === action.id);
+          if (!existing) {
+            results.push(`✗ 수정 실패: 거래를 찾을 수 없습니다 (${action.id.slice(0, 8)}…)`);
+            continue;
+          }
+          await updateTransaction(
+            action.id,
+            applyUpdatePatch(existing, action.patch)
+          );
+          results.push(
+            `✓ 수정: ${typeLabel(existing.type)} ${existing.description}`
+          );
+          continue;
+        }
+
+        if (action.op === "delete") {
+          const existing = transactions.find((t) => t.id === action.id);
+          if (!existing) {
+            results.push(`✗ 삭제 실패: 거래를 찾을 수 없습니다 (${action.id.slice(0, 8)}…)`);
+            continue;
+          }
+          await deleteTransaction(action.id);
+          results.push(
+            `✓ 삭제: ${typeLabel(existing.type)} ${existing.description} (${existing.amount.toLocaleString("ko-KR")}원)`
+          );
+        }
+      }
+
+      setPending(null);
+      appendAssistant(`반영 완료\n${results.join("\n")}`);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "가계부 반영에 실패했습니다.";
+      setError(message);
+      appendAssistant(`반영 중 오류: ${message}`);
+    } finally {
+      setApplying(false);
     }
   };
 
@@ -170,7 +272,7 @@ export default function FinanceChatbot() {
             <div>
               <h2 className="text-sm font-semibold text-foreground">재무 코치</h2>
               <p className="mt-0.5 text-xs text-muted">
-                Gemini · {monthLabel} 데이터 기준
+                Gemini · {monthLabel} · 기록 추가/수정/삭제 가능
               </p>
             </div>
             <button
@@ -215,7 +317,7 @@ export default function FinanceChatbot() {
               <button
                 type="button"
                 onClick={handleAnalyze}
-                disabled={loading}
+                disabled={loading || applying || !!pending}
                 className="w-full rounded-xl border border-expense/30 bg-surface px-3 py-2 text-left text-xs font-medium text-expense hover:bg-expense-bg disabled:opacity-50"
               >
                 {monthLabel} 지출 한눈에 분석하기 →
@@ -242,6 +344,37 @@ export default function FinanceChatbot() {
                 </div>
               </div>
             ))}
+
+            {pending && (
+              <div className="rounded-xl border border-border bg-background p-3">
+                <p className="text-xs font-semibold text-foreground">예정된 변경</p>
+                <ul className="mt-2 space-y-1 text-xs text-muted">
+                  {pending.actions.map((action, idx) => (
+                    <li key={`${pending.id}-${idx}`}>· {summarizeAction(action)}</li>
+                  ))}
+                </ul>
+                <div className="mt-3 flex gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => void handleApplyPending()}
+                    disabled={applying}
+                  >
+                    {applying ? "반영 중..." : "적용"}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={handleCancelPending}
+                    disabled={applying}
+                  >
+                    취소
+                  </Button>
+                </div>
+              </div>
+            )}
+
             {loading && (
               <p className="text-xs text-muted">답변 작성 중...</p>
             )}
@@ -260,14 +393,20 @@ export default function FinanceChatbot() {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder={
-                mode === "expense_analysis"
-                  ? "지출에 대해 물어보세요"
-                  : "재무 관련 질문 입력"
+                pending
+                  ? "적용 또는 취소 후 이어서 대화하세요"
+                  : mode === "expense_analysis"
+                    ? "지출 질문 또는 기록 요청"
+                    : "예: 수입 30만원 추가해줘"
               }
               className="min-w-0 flex-1 rounded-xl border border-border px-3 py-2 text-sm outline-none focus:border-asset"
-              disabled={loading}
+              disabled={loading || applying || !!pending}
             />
-            <Button type="submit" size="sm" disabled={loading || !input.trim()}>
+            <Button
+              type="submit"
+              size="sm"
+              disabled={loading || applying || !!pending || !input.trim()}
+            >
               전송
             </Button>
           </form>
