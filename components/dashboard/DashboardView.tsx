@@ -22,6 +22,7 @@ import { formatYearMonth } from "@/lib/format";
 export default function DashboardView() {
   const {
     ready,
+    error,
     transactions,
     assets,
     liabilities,
@@ -29,12 +30,32 @@ export default function DashboardView() {
     selectedYear,
     selectedMonth,
     shiftMonth,
+    refresh,
   } = useFinance();
 
   if (!ready) {
     return (
       <div className="card py-16 text-center text-sm text-muted">
         데이터를 불러오는 중...
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="card space-y-3 py-10 text-center">
+        <p className="text-sm font-medium text-expense">데이터 로드 실패</p>
+        <p className="text-sm text-muted">{error}</p>
+        <p className="text-xs text-muted">
+          schema.sql 실행 여부와 Supabase 키를 확인하세요.
+        </p>
+        <button
+          type="button"
+          onClick={() => void refresh()}
+          className="rounded-xl bg-sidebar px-4 py-2 text-sm text-white"
+        >
+          다시 시도
+        </button>
       </div>
     );
   }

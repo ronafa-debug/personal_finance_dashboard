@@ -73,9 +73,16 @@ export default function LiabilitiesPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          if (window.confirm("이 부채를 삭제할까요?")) {
-                            deleteLiability(item.id);
+                        onClick={async () => {
+                          if (!window.confirm("이 부채를 삭제할까요?")) return;
+                          try {
+                            await deleteLiability(item.id);
+                          } catch (err) {
+                            window.alert(
+                              err instanceof Error
+                                ? err.message
+                                : "삭제에 실패했습니다."
+                            );
                           }
                         }}
                         className="text-xs text-expense hover:underline"

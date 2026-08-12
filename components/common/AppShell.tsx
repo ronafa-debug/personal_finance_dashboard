@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import Header from "./Header";
@@ -8,6 +8,7 @@ import Sidebar from "./Sidebar";
 import BottomNav from "./BottomNav";
 import Modal from "./Modal";
 import TransactionForm from "@/components/transactions/TransactionForm";
+import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { FinanceProvider } from "@/context/FinanceContext";
 
 const mobileNavItems = [
@@ -21,10 +22,84 @@ const mobileNavItems = [
   { href: "/transactions", label: "거래내역" },
 ];
 
+const authRoutes = ["/login", "/signup"];
+
+function SetupBanner() {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-background px-4">
+      <div className="w-full max-w-2xl card space-y-4">
+        <h1 className="text-2xl font-bold">Supabase 연결이 필요합니다</h1>
+        <p className="text-sm text-muted">
+          `.env.local`에 프로젝트 URL과 anon key를 넣고, SQL Editor에서
+          `supabase/schema.sql`을 실행한 뒤 개발 서버를 재시작하세요.
+        </p>
+        <ol className="list-decimal space-y-2 pl-5 text-sm text-foreground">
+          <li>
+            <a
+              href="https://supabase.com/dashboard"
+              target="_blank"
+              rel="noreferrer"
+              className="text-asset hover:underline"
+            >
+              Supabase Dashboard
+            </a>
+            에서 프로젝트 생성
+          </li>
+          <li>
+            Project Settings → API에서{" "}
+            <code className="rounded bg-background px-1">Project URL</code>,{" "}
+            <code className="rounded bg-background px-1">anon public</code> 복사
+          </li>
+          <li>
+            프로젝트 루트에{" "}
+            <code className="rounded bg-background px-1">.env.local</code> 작성
+            (`.env.example` 참고)
+          </li>
+          <li>
+            SQL Editor에서{" "}
+            <code className="rounded bg-background px-1">supabase/schema.sql</code>{" "}
+            실행
+          </li>
+          <li>
+            <code className="rounded bg-background px-1">npm run dev</code> 재시작
+            후 /signup 에서 회원가입
+          </li>
+        </ol>
+      </div>
+    </div>
+  );
+}
+
 function AppShellInner({ children }: { children: React.ReactNode }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const pathname = usePathname();
+  const { configured, ready, user, isGuest } = useAuth();
+  const isAuthRoute = authRoutes.some((route) => pathname.startsWith(route));
+
+  if (!configured) {
+    return <SetupBanner />;
+  }
+
+  if (isAuthRoute) {
+    return <>{children}</>;
+  }
+
+  if (!ready) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background text-sm text-muted">
+        인증 확인 중...
+      </div>
+    );
+  }
+
+  if (!user && !isGuest) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background text-sm text-muted">
+        로그인 페이지로 이동 중...
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-background">
@@ -101,8 +176,18 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   return (
-    <FinanceProvider>
-      <AppShellInner>{children}</AppShellInner>
-    </FinanceProvider>
+    <AuthProvider>
+      <FinanceProvider>
+        <Suspense
+          fallback={
+            <div className="flex min-h-screen items-center justify-center text-sm text-muted">
+              로딩 중...
+            </div>
+          }
+        >
+          <AppShellInner>{children}</AppShellInner>
+        </Suspense>
+      </FinanceProvider>
+    </AuthProvider>
   );
 }

@@ -14,12 +14,12 @@
 - 자산·부채 관리
 - 순자산, 저축+투자율 등 자동 계산
 - 월별·카테고리별 차트 분석
-- LocalStorage 기반 데이터 유지 (v1.0, DB·로그인 없음)
+- **Supabase Auth + PostgreSQL** 계정별 저장 (v2.0)
+- **회원가입 없이 체험하기** (게스트 모드 + Mock 예시 데이터)
 
 ### 설계 원칙
 
-저축과 투자는 **생활 지출과 분리**합니다.  
-돈이 사라지는 소비가 아니라, 자산으로 이동·형성되는 행위로 취급합니다.
+저축과 투자는 **생활 지출과 분리**합니다.
 
 ```text
 월급 5,000,000
@@ -38,52 +38,62 @@
 | Language | TypeScript |
 | UI | React 19, Tailwind CSS 4 |
 | Charts | Recharts |
-| Data (v1.0) | Mock Data + LocalStorage |
-| Deploy | Vercel 예정 |
+| Auth | Supabase Authentication |
+| Database | Supabase PostgreSQL + RLS |
+| Guest mode | LocalStorage (Mock 시드) |
 
 ---
 
-## 주요 기능
+## 주요 기능 (v2.0)
 
-### Dashboard
-- 총자산 / 순자산 / 이번 달 수입·지출 요약 카드
-- 자산 현황 (현금·예금 / 투자 / 부동산 / 기타)
-- 월간 재무 현황 (월 전환, 저축+투자율)
-- 차트
-  - 월별 수입/지출 (Bar)
-  - 지출 카테고리 (Donut)
-  - 자산 구성 (Pie)
-  - 순자산 변화 (Line)
+### 인증
+- 회원가입 `/signup`, 로그인 `/login`, 로그아웃
+- 미들웨어로 비로그인 접근 보호
+- **회원가입 없이 체험하기** — 가입 없이 Dashboard 사용 가능
 
-### 거래 관리
-- `+ 기록 추가`로 수입 / 지출 / 저축 / 투자 등록
-- 거래 수정·삭제
-- 유형별 페이지 (`/income`, `/expense`, `/savings`, `/investment`)
-- 전체 거래내역 (`/transactions`)
+### 데이터 모드
+| 모드 | 저장소 | 초기 데이터 |
+|------|--------|-------------|
+| 로그인 계정 | Supabase PostgreSQL | **빈 상태** (직접 기록) |
+| 체험(게스트) | 브라우저 LocalStorage | **Mock 예시 데이터** |
 
-### 자산·부채
-- 자산 등록/수정/삭제 (`/assets`)
-- 부채 등록/수정/삭제 (`/liabilities`)
-- 변경 시 순자산 즉시 재계산
-
-### 데이터 저장
-- LocalStorage 키
-  - `finance_transactions`
-  - `finance_assets`
-  - `finance_liabilities`
-  - `finance_net_worth_history`
-- 최초 방문 시 Mock Data 시드, 이후 사용자 입력 유지
-- 새로고침 후에도 데이터 유지
+### Dashboard / 거래 / 자산·부채
+- 요약 카드, 월간 재무, 자산 현황
+- Recharts: 월별 수입·지출, 지출 카테고리, 자산 구성, 순자산 변화
+- 수입·지출·저축·투자 CRUD
+- 자산·부채 CRUD, 순자산 즉시 재계산
 
 ### 반응형
 - Desktop: Sidebar + Main
-- Mobile: Header + Bottom Navigation (중앙 추가 버튼) + Drawer 메뉴
+- Mobile: Header + Bottom Nav(중앙 추가) + Drawer
+
+---
+
+## Supabase 연결 방법
+
+1. [Supabase Dashboard](https://supabase.com/dashboard)에서 프로젝트 생성
+2. **Project Settings → API**에서 복사
+   - **Project URL** → `NEXT_PUBLIC_SUPABASE_URL`  
+     예: `https://xxxxxxxx.supabase.co`  
+     ⚠️ `/rest/v1/` 는 붙이지 마세요
+   - **anon public** → `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+3. 프로젝트 루트 `.env.local` 작성 (`.env.example` 참고)
+4. **SQL Editor**에서 `supabase/schema.sql` 전체 실행
+5. (개발 편의) Authentication → Email → Confirm email 끄기
+6. `npm run dev` 재시작 후 `/signup` 또는 **체험하기**
+
+```env
+NEXT_PUBLIC_SUPABASE_URL=https://xxxxxxxx.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+```
 
 ---
 
 ## 화면 구조
 
 ```text
+/login          로그인 (+ 체험하기)
+/signup         회원가입 (+ 체험하기)
 /               Dashboard
 /income         수입
 /expense        지출
@@ -99,29 +109,28 @@
 ## 폴더 구조
 
 ```text
-app/                  # App Router 페이지
+app/                      # 페이지 (login, signup 포함)
 components/
-  common/             # Header, Sidebar, BottomNav, Modal, Button
-  dashboard/          # 요약 카드, 차트, DashboardView
-  transactions/       # 거래 폼·목록
-  assets/             # 자산 폼
-  liabilities/        # 부채 폼
-context/              # FinanceContext (상태·CRUD)
+context/
+  AuthContext.tsx         # Auth + 게스트 모드
+  FinanceContext.tsx      # Supabase / Guest CRUD
 lib/
-  calculations.ts     # 재무 계산 (중앙화)
-  storage.ts          # LocalStorage
-  mockData.ts         # 초기 Mock Data
-  validators.ts       # 입력 검증
-  format.ts           # 원화·날짜 포맷
-types/finance.ts      # Transaction / Asset / Liability 타입
-scripts/phase9-test.ts
+  calculations.ts         # 재무 계산 (중앙화)
+  mockData.ts             # 체험 모드 시드용
+  storage.ts              # 게스트 LocalStorage
+  validators.ts
+  format.ts
+  supabase/
+    client.ts / server.ts / middleware.ts / finance.ts / env.ts
+middleware.ts
+supabase/schema.sql       # PostgreSQL DDL + RLS
 ```
 
 ---
 
 ## 재무 계산
 
-모든 금액 계산은 `lib/calculations.ts`에서 수행합니다. UI에서 직접 합산하지 않습니다.
+모든 금액 계산은 `lib/calculations.ts`에서 수행합니다.
 
 | 항목 | 공식 |
 |------|------|
@@ -134,106 +143,64 @@ scripts/phase9-test.ts
 | 순자산 | 총자산 − 총부채 |
 | 저축+투자율 | (저축 + 투자) ÷ 수입 × 100 |
 
-금액은 화면에서 한국 원화 형식(`1,234,567원`)으로 표시합니다.
-
 ---
 
 ## 시작하기
 
-### 요구 사항
-- Node.js 20+
-- npm
-
-### 설치 및 실행
-
 ```bash
 npm install
+cp .env.example .env.local   # 값 채우기
+# supabase/schema.sql 을 SQL Editor에서 실행
 npm run dev
 ```
-
-기본 주소: [http://localhost:3000](http://localhost:3000)
-
-특정 포트 예시:
-
-```bash
-npm run dev -- -p 5158
-```
-
-### 빌드
 
 ```bash
 npm run build
 npm start
-```
-
-### 로직 테스트
-
-```bash
 npx tsx scripts/phase9-test.ts
 ```
 
 ---
 
-## 개발 Phase 요약 (v1.0)
-
-1. **Phase 1** — Next.js 프로젝트 및 기본 UI
-2. **Phase 2** — Mock Data 연결
-3. **Phase 3** — 재무 계산 로직
-4. **Phase 4** — 기록 추가
-5. **Phase 5** — LocalStorage
-6. **Phase 6** — 수정 / 삭제
-7. **Phase 7** — Recharts 차트
-8. **Phase 8** — 반응형
-9. **Phase 9** — 전체 시나리오 테스트
-
----
-
 ## 오류 수정 및 개선 사항
 
-개발 과정에서 확인하고 반영한 주요 이슈입니다.
+### 1. Supabase URL 경로 오류 (`Invalid path specified in request URL`)
+- **증상**: 회원가입/로그인 시 빨간 에러 메시지
+- **원인**: `NEXT_PUBLIC_SUPABASE_URL`에 `/rest/v1/`가 포함됨
+- **조치**: Project URL은 `https://{ref}.supabase.co`만 사용. `lib/supabase/env.ts`에서 `/rest/v1` 자동 제거
 
-### 1. FinanceProvider 미적용으로 인한 런타임 오류
+### 2. FinanceProvider / 인증 Context
 - **증상**: `useFinance must be used within FinanceProvider`
-- **원인**: 거래 목록 등 Context 소비 컴포넌트가 Provider 밖에서 렌더되거나, HMR 중 레이아웃/페이지 갱신 타이밍이 어긋남
-- **조치**: `AppShell`에서 `FinanceProvider`로 앱 전체를 감싸고, Dashboard는 `DashboardView` 클라이언트 컴포넌트로 데이터 구독
+- **조치**: `AppShell`에서 `AuthProvider` + `FinanceProvider`로 전체 감싸기
 
-### 2. Hot Reload 중 props 불일치 (500)
-- **증상**: `breakdown` / `history` / `transactions`가 `undefined`로 들어와 TypeError
-- **원인**: Phase 전환 시 컴포넌트 props 시그니처와 페이지 데이터 전달이 일시적으로 불일치
-- **조치**: Mock/계산 결과 props를 페이지·DashboardView에서 일괄 전달하도록 정리, 빈 배열/로딩 상태(`ready`) 처리 추가
+### 3. 신규 계정 Mock 자동 시드
+- **증상**: 가입 직후 예시 데이터가 들어가 실제 기록과 혼동
+- **조치**: 로그인 계정은 **빈 상태**로 시작. Mock은 **체험 모드만** 시드
 
-### 3. 금액·필수값 검증 부재
-- **증상**: 빈 금액, 음수, 필수 항목 누락 시에도 저장 시도 가능
-- **조치**: `lib/validators.ts`에서 공통 검증  
-  - 금액 미입력 → `금액을 입력해주세요.`  
-  - 음수/0 → `올바른 금액을 입력해주세요.`  
-  - 필수 누락 → `필수 정보를 입력해주세요.`
+### 4. 비회원 체험 불가
+- **증상**: 가입 없이는 앱을 볼 수 없음
+- **조치**: 게스트 쿠키 + LocalStorage 체험 모드, 헤더에「가입하고 저장」안내
 
-### 4. 데이터 새로고침 시 소실
-- **증상**: 페이지 새로고침 후 입력 데이터 유지 불가 (초기 Mock만 표시)
-- **조치**: `lib/storage.ts` + LocalStorage 연결, 최초 1회 Mock 시드 후 사용자 데이터 유지
+### 5. 금액·필수값 검증
+- 금액 미입력 / 음수·0 / 필수 누락 시 한국어 안내 (`lib/validators.ts`)
 
-### 5. 삭제/수정 후 Dashboard 미반영
-- **증상**: 거래·자산·부채 변경이 요약/차트에 즉시 반영되지 않을 수 있음
-- **조치**: Context 상태 갱신 → 계산 함수 재실행 → 요약·차트·목록 동시 업데이트. 자산/부채 변경 시 당월 순자산 히스토리도 동기화
+### 6. CRUD 후 Dashboard 미반영
+- Context 상태 갱신 + 계산 함수 재실행으로 요약·차트 즉시 반영
 
-### 6. 모바일 사용성
-- **증상**: 좁은 화면에서 사이드바·긴 폼 접근이 불편
-- **조치**: Bottom Nav(중앙 추가 버튼), 햄버거 Drawer, 모달 `max-height` + 스크롤, `safe-area` 하단 여백
+### 7. 모바일 사용성
+- Bottom Nav, Drawer, 모달 스크롤, safe-area 여백
 
-### 7. 차트 영역 placeholder
-- **증상**: Phase 초기에 차트 자리가 비어 분석 불가
-- **조치**: Recharts로 월별 수입/지출, 지출 카테고리, 자산 구성, 순자산 변화 연결. 데이터 없을 때 빈 상태 문구 표시
+### 8. Hot Reload props 불일치
+- 로딩(`ready`)·빈 배열 처리로 TypeError 방지
 
 ---
 
-## v2.0 예정 (구조만 분리)
+## 버전 요약
 
-현재 v1.0은 로컬 데이터만 사용합니다. 이후 확장을 위해 UI / 계산 / 저장 계층을 분리해 두었습니다.
-
-- Supabase Authentication
-- PostgreSQL 연동
-- 로그인 기반 다중 사용자
+| 버전 | 내용 |
+|------|------|
+| v1.0 | UI, Mock, LocalStorage, 차트, 반응형 |
+| v2.0 | Supabase Auth + PostgreSQL, RLS, 게스트 체험(Mock), 신규 계정 빈 시작 |
 
 ---
 

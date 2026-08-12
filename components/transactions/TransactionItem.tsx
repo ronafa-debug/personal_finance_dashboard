@@ -49,9 +49,12 @@ export default function TransactionItem({ transaction }: TransactionItemProps) {
   const [editing, setEditing] = useState(false);
   const style = typeStyles[transaction.type];
 
-  const handleDelete = () => {
-    if (window.confirm("이 거래를 삭제할까요?")) {
-      deleteTransaction(transaction.id);
+  const handleDelete = async () => {
+    if (!window.confirm("이 거래를 삭제할까요?")) return;
+    try {
+      await deleteTransaction(transaction.id);
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : "삭제에 실패했습니다.");
     }
   };
 

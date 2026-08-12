@@ -37,7 +37,9 @@ export default function AssetForm({
   const [memo, setMemo] = useState(initial?.memo ?? "");
   const [error, setError] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const [saving, setSaving] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const input = { name, type, value, memo };
     const validationError = validateAssetInput(input);
@@ -47,17 +49,24 @@ export default function AssetForm({
     }
 
     const payload = toAssetPayload(input);
-    if (initial) {
-      updateAsset(initial.id, payload);
-    } else {
-      addAsset(payload);
-      setName("");
-      setValue("");
-      setMemo("");
-      setType("예금");
-    }
+    setSaving(true);
     setError(null);
-    onSuccess?.();
+    try {
+      if (initial) {
+        await updateAsset(initial.id, payload);
+      } else {
+        await addAsset(payload);
+        setName("");
+        setValue("");
+        setMemo("");
+        setType("예금");
+      }
+      onSuccess?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "저장에 실패했습니다.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -116,7 +125,9 @@ export default function AssetForm({
         </p>
       )}
 
-      <Button type="submit">{submitLabel}</Button>
+      <Button type="submit" disabled={saving}>
+        {saving ? "저장 중..." : submitLabel}
+      </Button>
     </form>
   );
 }

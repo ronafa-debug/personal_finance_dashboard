@@ -88,7 +88,9 @@ export default function TransactionForm({
     return "내용";
   }, [type]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const [saving, setSaving] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const input = {
       type,
@@ -107,21 +109,25 @@ export default function TransactionForm({
     }
 
     const payload = toTransactionPayload(input);
-    if (initial) {
-      updateTransaction(initial.id, payload);
-    } else {
-      addTransaction(payload);
-    }
-
+    setSaving(true);
     setError(null);
-    if (!initial) {
-      setDescription("");
-      setAmount("");
-      setCurrentValue("");
-      setMemo("");
-      setDate(todayDateString());
+    try {
+      if (initial) {
+        await updateTransaction(initial.id, payload);
+      } else {
+        await addTransaction(payload);
+        setDescription("");
+        setAmount("");
+        setCurrentValue("");
+        setMemo("");
+        setDate(todayDateString());
+      }
+      onSuccess?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "저장에 실패했습니다.");
+    } finally {
+      setSaving(false);
     }
-    onSuccess?.();
   };
 
   return (
@@ -266,8 +272,8 @@ export default function TransactionForm({
         </p>
       )}
 
-      <Button type="submit" className="w-full" size="lg">
-        {submitLabel}
+      <Button type="submit" className="w-full" size="lg" disabled={saving}>
+        {saving ? "저장 중..." : submitLabel}
       </Button>
     </form>
   );

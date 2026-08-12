@@ -36,7 +36,9 @@ export default function LiabilityForm({
   const [memo, setMemo] = useState(initial?.memo ?? "");
   const [error, setError] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const [saving, setSaving] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const input = { name, type, balance, memo };
     const validationError = validateLiabilityInput(input);
@@ -46,17 +48,24 @@ export default function LiabilityForm({
     }
 
     const payload = toLiabilityPayload(input);
-    if (initial) {
-      updateLiability(initial.id, payload);
-    } else {
-      addLiability(payload);
-      setName("");
-      setBalance("");
-      setMemo("");
-      setType("신용대출");
-    }
+    setSaving(true);
     setError(null);
-    onSuccess?.();
+    try {
+      if (initial) {
+        await updateLiability(initial.id, payload);
+      } else {
+        await addLiability(payload);
+        setName("");
+        setBalance("");
+        setMemo("");
+        setType("신용대출");
+      }
+      onSuccess?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "저장에 실패했습니다.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -115,7 +124,9 @@ export default function LiabilityForm({
         </p>
       )}
 
-      <Button type="submit">{submitLabel}</Button>
+      <Button type="submit" disabled={saving}>
+        {saving ? "저장 중..." : submitLabel}
+      </Button>
     </form>
   );
 }

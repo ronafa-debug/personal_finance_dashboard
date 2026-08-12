@@ -52,7 +52,7 @@ export default function Sidebar() {
       </nav>
 
       <div className="border-t border-white/10 px-5 py-4 text-xs text-sidebar-text/50">
-        v1.0 · Local Data
+        v2.0 · Auth / Guest
       </div>
     </aside>
   );

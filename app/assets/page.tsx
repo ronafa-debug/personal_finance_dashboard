@@ -73,9 +73,16 @@ export default function AssetsPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          if (window.confirm("이 자산을 삭제할까요?")) {
-                            deleteAsset(asset.id);
+                        onClick={async () => {
+                          if (!window.confirm("이 자산을 삭제할까요?")) return;
+                          try {
+                            await deleteAsset(asset.id);
+                          } catch (err) {
+                            window.alert(
+                              err instanceof Error
+                                ? err.message
+                                : "삭제에 실패했습니다."
+                            );
                           }
                         }}
                         className="text-xs text-expense hover:underline"
