@@ -1,0 +1,101 @@
+"use client";
+
+import SummaryCards from "@/components/dashboard/SummaryCards";
+import AssetSummary from "@/components/dashboard/AssetSummary";
+import MonthlySummary from "@/components/dashboard/MonthlySummary";
+import ExpenseChart from "@/components/dashboard/ExpenseChart";
+import AssetChart from "@/components/dashboard/AssetChart";
+import NetWorthChart from "@/components/dashboard/NetWorthChart";
+import IncomeExpenseChart from "@/components/dashboard/IncomeExpenseChart";
+import TransactionList from "@/components/transactions/TransactionList";
+import { useFinance } from "@/context/FinanceContext";
+import {
+  calcAssetBreakdown,
+  calcDashboardSummary,
+  calcExpenseByCategory,
+  calcMonthlyIncomeExpenseSeries,
+  calcMonthlySummary,
+  filterByMonth,
+} from "@/lib/calculations";
+import { formatYearMonth } from "@/lib/format";
+
+export default function DashboardView() {
+  const {
+    ready,
+    transactions,
+    assets,
+    liabilities,
+    netWorthHistory,
+    selectedYear,
+    selectedMonth,
+    shiftMonth,
+  } = useFinance();
+
+  if (!ready) {
+    return (
+      <div className="card py-16 text-center text-sm text-muted">
+        데이터를 불러오는 중...
+      </div>
+    );
+  }
+
+  const monthLabel = formatYearMonth(selectedYear, selectedMonth);
+  const summary = calcDashboardSummary(
+    transactions,
+    assets,
+    liabilities,
+    selectedYear,
+    selectedMonth
+  );
+  const monthly = calcMonthlySummary(transactions, selectedYear, selectedMonth);
+  const breakdown = calcAssetBreakdown(assets);
+  const monthTransactions = filterByMonth(
+    transactions,
+    selectedYear,
+    selectedMonth
+  );
+  const expenseCategories = calcExpenseByCategory(monthTransactions);
+  const incomeExpenseSeries = calcMonthlyIncomeExpenseSeries(
+    transactions,
+    selectedYear,
+    selectedMonth,
+    6
+  );
+
+  return (
+    <div className="space-y-6">
+      <SummaryCards
+        totalAssets={summary.totalAssets}
+        netWorth={summary.netWorth}
+        monthIncome={summary.monthIncome}
+        monthExpense={summary.monthExpense}
+        monthLabel={monthLabel}
+      />
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <AssetSummary
+          breakdown={breakdown}
+          totalLiabilities={summary.totalLiabilities}
+          netWorth={summary.netWorth}
+        />
+        <MonthlySummary
+          summary={monthly}
+          onPrev={() => shiftMonth(-1)}
+          onNext={() => shiftMonth(1)}
+        />
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <IncomeExpenseChart series={incomeExpenseSeries} />
+        <ExpenseChart categories={expenseCategories} />
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <AssetChart breakdown={breakdown} />
+        <NetWorthChart history={netWorthHistory} />
+      </div>
+
+      <TransactionList transactions={transactions} limit={8} />
+    </div>
+  );
+}
